@@ -13,7 +13,8 @@
  * JWT is read from localStorage key "rc_jwt" and attached as Bearer token.
  */
 
-const BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080";
+// "??" (not "||") so an empty value means "same origin" (used by the Docker/nginx setup)
+const BASE = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080";
 
 // ─── JWT helpers ─────────────────────────────────────────────────────────────
 
@@ -47,7 +48,7 @@ async function request(method, path, body = null, auth = true) {
     res = await fetch(`${BASE}${path}`, options);
   } catch (networkErr) {
     // Backend not reachable
-    throw new Error("Cannot connect to server. Is the backend running?");
+    throw new Error("Cannot connect to server. Is the backend running?", { cause: networkErr });
   }
 
   let json;
@@ -287,6 +288,18 @@ export async function apiMarkAllNotificationsRead(userId) {
   return request("PATCH", `/api/notifications/user/${userId}/read-all`);
 }
 
+// ─── Ratings  (core-service  →  /api/ratings/**) ────────────────────────────
+
+/** GET /api/ratings/facility/:facilityId  → { averageStars, totalRatings, ratings[] } */
+export async function apiGetFacilityRatings(facilityId) {
+  return request("GET", `/api/ratings/facility/${facilityId}`, null, false);
+}
+
+/** POST /api/ratings  Body: { facilityId, patientId, stars (1-5), comment } */
+export async function apiCreateRating({ facilityId, patientId, stars, comment = "" }) {
+  return request("POST", "/api/ratings", { facilityId, patientId, stars, comment });
+}
+
 // ─── Admin Stats  (core-service  →  /api/admin/**) ───────────────────────────
 
 /** GET /api/admin/stats  (ADMIN only) */
@@ -298,11 +311,22 @@ export async function apiGetAdminStats() {
 
 /**
  * POST /api/ai/recommend
- * Body: { symptoms, latitude?, longitude?, isEmergency? }
+ * Body: { symptoms, age?, location?, service?, latitude?, longitude?, isEmergency? }
  * Returns backend AI recommendation (Gemini + keyword fallback)
  */
-export async function apiAiRecommend({ symptoms, latitude, longitude, isEmergency = false }) {
+export async function apiAiRecommend({
+  symptoms,
+  age,
+  location,
+  service,
+  latitude,
+  longitude,
+  isEmergency = false,
+}) {
   const body = { symptoms, isEmergency };
+  if (age != null) body.age = age;
+  if (location) body.location = location;
+  if (service) body.service = service;
   if (latitude != null) body.latitude = latitude;
   if (longitude != null) body.longitude = longitude;
   return request("POST", "/api/ai/recommend", body, false);
